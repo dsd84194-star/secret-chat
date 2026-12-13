@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Secret Chat</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { background: #fafafa; height: 100vh; display: flex; justify-content: center; align-items: center; }
+
+    #app { display: none; width: 900px; height: 80vh; background: white; border: 1px solid #dbdbdb; border-radius: 8px; overflow: hidden; flex-direction: row; position: relative; }
+
+    /* Sidebar */
+    .sidebar { width: 300px; border-right: 1px solid #dbdbdb; display: flex; flex-direction: column; }
+    .sidebar-header { padding: 20px; border-bottom: 1px solid #dbdbdb; font-weight: bold; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
+    .profile-btn { font-size: 12px; background: #efefef; border: none; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+    .user-list { flex: 1; overflow-y: auto; }
+    .user-item { padding: 15px 20px; border-bottom: 1px solid #fafafa; cursor: pointer; display: flex; align-items: center; position: relative; }
+    .user-item:hover { background: #fafafa; }
+    .avatar { width: 40px; height: 40px; border-radius: 50%; background: #dbdbdb; margin-right: 15px; object-fit: cover; }
+
+    /* Online Status Dot */
+    .status-dot { width: 10px; height: 10px; border-radius: 50%; position: absolute; left: 45px; bottom: 15px; border: 2px solid white; }
+    .online { background: #1cd14f; }
+    .offline { background: #dbdbdb; }
+
+    /* Chat Area */
+    .chat-area { flex: 1; display: flex; flex-direction: column; background: #fff; }
+    .chat-header { padding: 15px 20px; border-bottom: 1px solid #dbdbdb; font-weight: bold; display: flex; align-items: center; }
+    .chat-messages { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+
+    /* Bubbles */
+    .bubble { max-width: 60%; padding: 10px 15px; border-radius: 20px; font-size: 14px; line-height: 1.4; }
+    .bubble.sent { align-self: flex-end; background: #0095f6; color: white; border-bottom-right-radius: 4px; }
+    .bubble.received { align-self: flex-start; background: #efefef; color: black; border-bottom-left-radius: 4px; }
+
+    /* Input Area */
+    .chat-input-area { padding: 20px; border-top: 1px solid #dbdbdb; display: flex; gap: 10px; }
+    .chat-input-area input { flex: 1; padding: 12px; border: 1px solid #dbdbdb; border-radius: 20px; outline: none; }
+    .chat-input-area button { background: #0095f6; color: white; border: none; padding: 0 20px; border-radius: 20px; font-weight: bold; cursor: pointer; }
+    .chat-input-area button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Auth Overlay */
+    #auth-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+    .auth-box { background: white; padding: 40px; border-radius: 12px; width: 350px; text-align: center; }
+    .auth-box input { width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #dbdbdb; border-radius: 4px; }
+    .auth-box button { width: 100%; padding: 12px; background: #0095f6; color: white; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; margin-bottom: 10px; }
+    .auth-box button.outline { background: white; color: #0095f6; border: 1px solid #0095f6; }
+
+    /* Modal */
+    #edit-profile-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1001; }
+    .modal-box { background: white; padding: 30px; border-radius: 12px; width: 350px; text-align: center; }
+    .modal-box input { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #dbdbdb; border-radius: 4px; }
+    .modal-box button { width: 100%; padding: 10px; background: #0095f6; color: white; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; margin-bottom: 5px; }
+    .modal-box button.cancel { background: #efefef; color: black; }
+  </style>
+</head>
+<body>
+
+  <!-- Auth -->
+  <div id="auth-overlay">
+    <div class="auth-box">
+      <h2 style="margin-bottom: 20px;">Secret Chat</h2>
+      <input type="text" id="user" placeholder="Username">
+      <input type="password" id="pass" placeholder="Password">
+
+      <button onclick="login()">Log In</button>
+      <button class="outline" onclick="register()">Create New Account</button>
+      <p id="auth-error" style="color: #ed4956; margin-top: 10px; font-size: 14px;"></p>
+    </div>
+  </div>
+
+  <!-- Profile Edit Modal -->
+  <div id="edit-profile-modal">
+    <div class="modal-box">
+      <h3 style="margin-bottom: 15px;">Edit Profile</h3>
+      <p style="font-size: 12px; text-align: left; margin-bottom: 5px;">Avatar Image URL:</p>
+      <input type="text" id="edit-avatar" placeholder="https://example.com/pic.jpg">
+      <p style="font-size: 12px; text-align: left; margin-bottom: 5px;">Bio:</p>
+      <input type="text" id="edit-bio" placeholder="Your bio...">
+      <button onclick="saveProfile()">Save Profile</button>
+      <button class="cancel" onclick="closeProfileModal()">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Main App -->
+  <div id="app">
+    <div class="sidebar">
+      <div class="sidebar-header">
+        Messages
+        <button class="profile-btn" onclick="openProfileModal()">Edit Profile</button>
+      </div>
+      <div class="user-list"></div>
+    </div>
+
+    <div class="chat-area">
+      <div class="chat-header" id="chat-header">Select a user to chat</div>
+      <div class="chat-messages" id="chat-messages"></div>
+      <div class="chat-input-area">
+        <input type="text" id="msg" placeholder="Message..." onkeypress="if(event.key==='Enter') send()">
+        <button id="send-btn" onclick="send()" disabled>Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script>
+    let socket = null;
+    let currentUser = null;
+    let activeChat = null;
+    let globalProfiles = {};
+    let onlineUsersList = [];
+
+    async function register() {
+      const user = document.getElementById('user').value;
+      const pass = document.getElementById('pass').value;
+      const errorEl = document.getElementById('auth-error');
+
+      // Now using relative path (no URL needed)
+      const res = await fetch('/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: user, password: pass })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        errorEl.style.color = '#1cd14f';
+        errorEl.innerText = 'Registered! You can log in now.';
+      } else {
+        errorEl.style.color = '#ed4956';
+        errorEl.innerText = data.error;
+      }
+    }
+
+    async function login() {
+      const user = document.getElementById('user').value;
+      const pass = document.getElementById('pass').value;
+      const errorEl = document.getElementById('auth-error');
+      errorEl.innerText = '';
+
+      try {
+        // Now using relative path
+        const response = await fetch('/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: user, password: pass })
+        });
+
+        const data = await response.json();
+        if (!response.ok) return errorEl.innerText = data.error;
+
+        currentUser = user;
+        document.getElementById('auth-overlay').style.display = 'none';
+        document.getElementById('app').style.display = 'flex';
+
+        // Connect to the same server hosting this page
+        socket = io('/', { auth: { token: data.token } });
+
+        socket.on('connect', () => {
+          socket.emit('get_profiles');
+        });
+
+        socket.on('all_profiles', (profiles) => {
+          globalProfiles = profiles;
+          renderSidebar();
+        });
+
+        socket.on('status_update', (users) => {
+          onlineUsersList = users;
+          renderSidebar();
+        });
+
+        socket.on('new_message', (m) => {
+          if (m.from === activeChat) {
+            addMessageToUI(m.from, m.content, 'received');
+          }
+        });
+
+        socket.on('offline_message', (m) => {
+          if (m.sender === activeChat) {
+            addMessageToUI(m.sender, m.content, 'received');
+          }
+        });
+
+      } catch (err) {
+        errorEl.innerText = 'Server unreachable.';
+      }
+    }
+
+    function renderSidebar() {
+      const userList = document.querySelector('.user-list');
+      userList.innerHTML = '';
+
+      for (const username in globalProfiles) {
+        if (username === currentUser) continue;
+
+        const profile = globalProfiles[username];
+        const avatarUrl = profile.avatar || 'https://www.gravatar.com/avatar/00000000000000000000000000000000?d=mp&f=y';
+        const isOnline = onlineUsersList.includes(username);
+        const dotClass = isOnline ? 'online' : 'offline';
+
+        const div = document.createElement('div');
+        div.className = 'user-item';
+        div.onclick = () => selectUser(username);
+        div.innerHTML = `
+          <div style="position: relative;">
+            <img class="avatar" src="${avatarUrl}">
+            <div class="status-dot ${dotClass}"></div>
+          </div>
+          <div>
+            <strong>${username}</strong>
+            <div style="font-size: 12px; color: #8e8e8e;">${profile.bio || 'No bio yet'}</div>
+          </div>
+        `;
+        userList.appendChild(div);
+      }
+    }
+
+    function openProfileModal() {
+      const p = globalProfiles[currentUser] || {};
+      document.getElementById('edit-avatar').value = p.avatar || '';
+      document.getElementById('edit-bio').value = p.bio || '';
+      document.getElementById('edit-profile-modal').style.display = 'flex';
+    }
+    function closeProfileModal() { document.getElementById('edit-profile-modal').style.display = 'none'; }
+    function saveProfile() {
+      socket.emit('update_profile', { avatar: document.getElementById('edit-avatar').value, bio: document.getElementById('edit-bio').value });
+      closeProfileModal();
+    }
+
+    function selectUser(username) {
+      activeChat = username;
+      document.getElementById('chat-header').innerText = username;
+      document.getElementById('send-btn').disabled = false;
+      document.getElementById('chat-messages').innerHTML = '';
+    }
+
+    function addMessageToUI(sender, text, type) {
+      const chatBox = document.getElementById('chat-messages');
+      const bubble = document.createElement('div');
+      bubble.className = `bubble ${type}`;
+      bubble.innerText = text;
+      chatBox.appendChild(bubble);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function send() {
+      const input = document.getElementById('msg');
+      const text = input.value.trim();
+      if (!text || !socket || !activeChat) return;
+
+      socket.emit('send_message', { to: activeChat, content: text });
+      addMessageToUI(currentUser, text, 'sent');
+      input.value = '';
+    }
+  </script>
+</body>
+</html>

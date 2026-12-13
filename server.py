@@ -4,11 +4,11 @@ from datetime import datetime, timezone, timedelta
 import jwt
 from werkzeug.security import check_password_hash, generate_password_hash
 import json
+import os
 
 # --- CONFIGURATION ---
 SECRET_KEY = "super-secret-key-change-this-in-production"
 
-# Dynamic user storage
 USERS = {}
 USER_PROFILES = {}
 
@@ -16,7 +16,7 @@ sio = socketio.Server(cors_allowed_origins="*", async_mode='threading')
 app = socketio.WSGIApp(sio)
 
 
-# --- HTTP ROUTING (Login & Register) ---
+# --- HTTP ROUTING (Serving HTML, Login & Register) ---
 def api_app(environ, start_response):
     path = environ['PATH_INFO']
 
@@ -29,6 +29,18 @@ def api_app(environ, start_response):
         ])
         return [b'']
 
+    # 1. Serve the HTML frontend
+    if environ['REQUEST_METHOD'] == 'GET' and (path == '/' or path == '/index.html'):
+        try:
+            with open('index.html', 'rb') as f:
+                content = f.read()
+            start_response('200 OK', [('Content-Type', 'text/html')])
+            return [content]
+        except FileNotFoundError:
+            start_response('404 Not Found', [('Content-Type', 'text/plain')])
+            return [b'index.html not found. Please upload it to GitHub.']
+
+    # 2. Handle API endpoints
     if environ['REQUEST_METHOD'] == 'POST' and path in ['/login', '/register']:
         try:
             request_body_size = int(environ.get('CONTENT_LENGTH', 0))
@@ -39,20 +51,18 @@ def api_app(environ, start_response):
             password = data.get('password', '')
 
             if not username or not password:
-                start_response('400 Bad Request',
-                               [('Content-Type', 'application/json'), ('Access-Control-Allow-Origin', '*')])
+                start_response('400 Bad Request', [('Content-Type', 'application/json')])
                 return [json.dumps({'error': 'Username and password required'}).encode('utf-8')]
 
             if path == '/register':
                 if username in USERS:
-                    start_response('400 Bad Request',
-                                   [('Content-Type', 'application/json'), ('Access-Control-Allow-Origin', '*')])
+                    start_response('400 Bad Request', [('Content-Type', 'application/json')])
                     return [json.dumps({'error': 'Username already taken'}).encode('utf-8')]
 
                 USERS[username] = generate_password_hash(password)
                 USER_PROFILES[username] = {"bio": "New here!", "avatar": ""}
 
-                start_response('200 OK', [('Content-Type', 'application/json'), ('Access-Control-Allow-Origin', '*')])
+                start_response('200 OK', [('Content-Type', 'application/json')])
                 return [json.dumps({'message': 'Registered successfully'}).encode('utf-8')]
 
             if path == '/login':
@@ -62,18 +72,17 @@ def api_app(environ, start_response):
                         'exp': datetime.now(timezone.utc) + timedelta(hours=12)
                     }, SECRET_KEY, algorithm='HS256')
 
-                    start_response('200 OK',
-                                   [('Content-Type', 'application/json'), ('Access-Control-Allow-Origin', '*')])
+                    start_response('200 OK', [('Content-Type', 'application/json')])
                     return [json.dumps({'token': token}).encode('utf-8')]
                 else:
-                    start_response('401 Unauthorized',
-                                   [('Content-Type', 'application/json'), ('Access-Control-Allow-Origin', '*')])
+                    start_response('401 Unauthorized', [('Content-Type', 'application/json')])
                     return [json.dumps({'error': 'Invalid credentials'}).encode('utf-8')]
 
         except Exception as e:
-            start_response('400 Bad Request', [('Content-Type', 'text/plain'), ('Access-Control-Allow-Origin', '*')])
+            start_response('400 Bad Request', [('Content-Type', 'text/plain')])
             return [str(e).encode('utf-8')]
 
+    # 3. Pass Socket.IO traffic to the engine
     return app(environ, start_response)
 
 
@@ -152,13 +161,11 @@ def send_message(sid, data):
         for target_sid in online_users[recipient]:
             sio.emit('new_message', {'from': sender, 'content': content, 'timestamp': datetime.now().isoformat()},
                      to=target_sid)
-        print(f'[MSG] {sender} -> {recipient} (online)')
     else:
         conn.execute('INSERT INTO pending_msgs (recipient, sender, content, timestamp) VALUES (?, ?, ?, ?)',
                      (recipient, sender, content, datetime.now().isoformat()))
         conn.commit()
         sio.emit('message_queued', {'to': recipient}, to=sid)
-        print(f'[MSG] {sender} -> {recipient} (offline)')
 
 
 # ========== Profile Events ==========
@@ -190,8 +197,6 @@ def disconnect(sid):
 if __name__ == '__main__':
     from werkzeug.serving import run_simple
 
-    print('Server running on http://localhost:5000')
-    import os
-
     port = int(os.environ.get('PORT', 5000))
+    print(f'Server running on port {port}')
     run_simple('0.0.0.0', port, api_app, threaded=True)
