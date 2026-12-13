@@ -191,4 +191,7 @@ if __name__ == '__main__':
     from werkzeug.serving import run_simple
 
     print('Server running on http://localhost:5000')
-    run_simple('0.0.0.0', 5000, api_app, threaded=True)
+    import os
+
+    port = int(os.environ.get('PORT', 5000))
+    run_simple('0.0.0.0', port, api_app, threaded=True)
